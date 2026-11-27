@@ -1,0 +1,229 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="robots" content="noindex, nofollow">
+<title>Hasta+ Installs</title>
+<style>
+  :root {
+    --bg: #f3f6f4; --card: #ffffff; --fg: #17201b; --muted: #5f6b64; --rule: #dde6e0; --accent: #3f7d5e;
+    --invite: #e0a526; --youtube: #e04b4b; --google_ads: #3c7be0; --play_store: #3f9e6c; --website: #8a5cd0; --other: #8a948e; --unknown: #c3cbc6;
+  }
+  @media (prefers-color-scheme: dark) {
+    :root { --bg: #0f1412; --card: #171e1a; --fg: #e8efea; --muted: #a3afa8; --rule: #27302b; --accent: #a3cbb5; --unknown: #4a544e; --other: #7d8781; }
+  }
+  * { box-sizing: border-box; }
+  body { margin: 0; background: var(--bg); color: var(--fg); font: 15px/1.5 -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Arial, sans-serif; }
+  main { max-width: 980px; margin: 0 auto; padding: 28px 16px 60px; }
+  header { display: flex; flex-wrap: wrap; gap: 12px; align-items: center; justify-content: space-between; margin-bottom: 18px; }
+  h1 { font-size: 26px; margin: 0; letter-spacing: -0.01em; }
+  h2 { font-size: 17px; margin: 0 0 12px; }
+  .muted { color: var(--muted); }
+  .card { background: var(--card); border: 1px solid var(--rule); border-radius: 20px; padding: 18px; margin: 14px 0; }
+  .row { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; }
+  button, select, input { font: inherit; border-radius: 12px; border: 1px solid var(--rule); background: var(--card); color: var(--fg); padding: 8px 12px; }
+  button.primary { background: var(--accent); color: var(--card); border-color: var(--accent); cursor: pointer; }
+  button { cursor: pointer; }
+  input[type=password] { min-width: 240px; flex: 1; }
+  .tiles { display: grid; grid-template-columns: repeat(auto-fit, minmax(130px, 1fr)); gap: 10px; }
+  .tile { border: 1px solid var(--rule); border-radius: 16px; padding: 12px 14px; }
+  .tile b { display: block; font-size: 26px; line-height: 1.2; }
+  .dot { display: inline-block; width: 10px; height: 10px; border-radius: 3px; margin-right: 6px; vertical-align: 0; }
+  table { width: 100%; border-collapse: collapse; }
+  th, td { text-align: left; padding: 8px 6px; border-top: 1px solid var(--rule); }
+  th { color: var(--muted); font-weight: 600; font-size: 13px; border-top: 0; }
+  td.num, th.num { text-align: right; font-variant-numeric: tabular-nums; }
+  .chart { width: 100%; height: 220px; display: block; }
+  .legend { display: flex; flex-wrap: wrap; gap: 12px; margin-top: 8px; font-size: 13px; color: var(--muted); }
+  code { font-size: 12.5px; word-break: break-all; }
+  .link { display: grid; grid-template-columns: 1fr auto; gap: 8px; align-items: center; padding: 10px 0; border-top: 1px solid var(--rule); }
+  .link:first-of-type { border-top: 0; }
+  .err { color: #c0392b; }
+  [hidden] { display: none !important; }
+  .tip { position: fixed; pointer-events: none; background: var(--card); border: 1px solid var(--rule); border-radius: 10px; padding: 6px 10px; font-size: 13px; box-shadow: 0 6px 20px rgba(0,0,0,.15); }
+</style>
+</head>
+<body>
+<main>
+  <header>
+    <div>
+      <h1>Hasta+ installs</h1>
+      <div class="muted">Where new installs come from: friend invites, YouTube, Google Ads and the Play Store.</div>
+    </div>
+    <div class="row" id="controls" hidden>
+      <select id="range" aria-label="Date range">
+        <option value="7">Last 7 days</option>
+        <option value="30" selected>Last 30 days</option>
+        <option value="90">Last 90 days</option>
+        <option value="365">Last year</option>
+      </select>
+      <button id="refresh">Refresh</button>
+      <button id="lock" title="Forget the key on this browser">Lock</button>
+    </div>
+  </header>
+
+  <section class="card" id="login">
+    <h2>Unlock</h2>
+    <p class="muted">Enter your dashboard key (it's in <code>server/admin-key.txt</code>). It stays in this browser only.</p>
+    <form class="row" id="keyform">
+      <input type="password" id="key" placeholder="Dashboard key" autocomplete="current-password" required>
+      <button class="primary" type="submit">Show stats</button>
+    </form>
+    <p class="err" id="loginerr" hidden></p>
+  </section>
+
+  <div id="dash" hidden>
+    <section class="card">
+      <h2>Installs by source</h2>
+      <div class="tiles" id="tiles"></div>
+    </section>
+
+    <section class="card">
+      <h2>Installs per day</h2>
+      <svg class="chart" id="chart" role="img" aria-label="Installs per day by source"></svg>
+      <div class="legend" id="legend"></div>
+    </section>
+
+    <section class="card">
+      <h2>Friend invites</h2>
+      <table>
+        <tr><th>Friends who installed from an invite</th><td class="num" id="invJoined">0</td></tr>
+        <tr><th>Of them, qualified (3 days in their first week)</th><td class="num" id="invQual">0</td></tr>
+        <tr><th>Qualification rate</th><td class="num" id="invRate">–</td></tr>
+      </table>
+    </section>
+
+    <section class="card">
+      <h2>Campaigns</h2>
+      <table id="campaigns"><tr><th>Source</th><th>Campaign</th><th class="num">Installs</th></tr></table>
+      <p class="muted" id="nocamp">No tagged campaigns in this range yet.</p>
+    </section>
+  </div>
+
+  <section class="card">
+    <h2>Tracked links</h2>
+    <p class="muted">Use a different link in each place, so each install is counted under the right source. Friends' invite links are made in the app (Settings › Invite friends).</p>
+    <div id="links"></div>
+  </section>
+
+  <p class="muted">Counts start with Hasta+ 1.0.17. Installs from before, and installs where Google Play passes no link details, show as "unknown". Google Ads app campaigns tag their installs by themselves.</p>
+</main>
+<div class="tip" id="tip" hidden></div>
+
+<script>
+const API = 'https://asia-south1-hasta-plus.cloudfunctions.net/installStats';
+const PLAY = 'https://play.google.com/store/apps/details?id=com.flashmonk.hastaplus';
+const SOURCES = [
+  ['invite', 'Friend invites'], ['youtube', 'YouTube'], ['google_ads', 'Google Ads'], ['play_store', 'Play Store search'],
+  ['website', 'Website'], ['other', 'Other links'], ['unknown', 'Unknown'],
+];
+const LINKS = [
+  ['YouTube video descriptions', 'utm_source=youtube&utm_medium=video&utm_campaign=description'],
+  ['YouTube Shorts / pinned comment', 'utm_source=youtube&utm_medium=video&utm_campaign=shorts'],
+  ['Google Ads (non-app campaigns, e.g. search or display ads)', 'utm_source=google_ads&utm_medium=cpc&utm_campaign=ads'],
+  ['Website or social posts', 'utm_source=website&utm_medium=link&utm_campaign=site'],
+];
+const $ = id => document.getElementById(id);
+const label = s => (SOURCES.find(x => x[0] === s) || [s, s])[1];
+const color = s => getComputedStyle(document.documentElement).getPropertyValue('--' + s).trim() || '#999';
+const store = {
+  get() { try { return localStorage.getItem('hasta-stats-key') || ''; } catch { return ''; } },
+  set(v) { try { v ? localStorage.setItem('hasta-stats-key', v) : localStorage.removeItem('hasta-stats-key'); } catch {} },
+};
+const link = q => PLAY + '&referrer=' + encodeURIComponent(q);
+
+function renderLinks() {
+  $('links').innerHTML = LINKS.map(([name, q], i) => `
+    <div class="link"><div><strong>${name}</strong><br><code id="l${i}">${link(q)}</code></div>
+    <button data-i="${i}">Copy</button></div>`).join('');
+  $('links').querySelectorAll('button').forEach(b => b.onclick = async () => {
+    try { await navigator.clipboard.writeText($('l' + b.dataset.i).textContent); b.textContent = 'Copied'; setTimeout(() => b.textContent = 'Copy', 1500); } catch {}
+  });
+}
+
+async function load() {
+  const key = store.get();
+  if (!key) return showLogin();
+  $('refresh').disabled = true;
+  try {
+    const r = await fetch(`${API}?days=${$('range').value}`, { headers: { 'X-Admin-Key': key }, cache: 'no-store' });
+    if (r.status === 401) { store.set(''); return showLogin('That key didn\'t work.'); }
+    if (!r.ok) throw new Error('HTTP ' + r.status);
+    render(await r.json());
+    $('login').hidden = true; $('dash').hidden = false; $('controls').hidden = false;
+  } catch (e) {
+    showLogin('Couldn\'t reach the server: ' + e.message);
+  } finally { $('refresh').disabled = false; }
+}
+
+function showLogin(msg) {
+  $('login').hidden = false; $('dash').hidden = true; $('controls').hidden = true;
+  $('loginerr').hidden = !msg; $('loginerr').textContent = msg || '';
+}
+
+function render(data) {
+  const totals = data.totals.installs;
+  const all = Object.values(totals).reduce((a, b) => a + b, 0);
+  $('tiles').innerHTML = `<div class="tile"><span class="muted">All installs</span><b>${all}</b></div>` +
+    SOURCES.filter(([s]) => totals[s] || s !== 'website' && s !== 'other').map(([s, name]) =>
+      `<div class="tile"><span class="muted"><span class="dot" style="background:${color(s)}"></span>${name}</span><b>${totals[s] || 0}</b></div>`).join('');
+
+  const joined = totals.invite || 0, qual = data.totals.qualified.invite || 0;
+  $('invJoined').textContent = joined; $('invQual').textContent = qual;
+  $('invRate').textContent = joined ? Math.round(qual / joined * 100) + '%' : '–';
+
+  const rows = [];
+  for (const d of data.days) for (const [k, v] of Object.entries(d.campaigns || {})) {
+    const [s, c] = k.split(':'); const ex = rows.find(r => r[0] === s && r[1] === c);
+    ex ? ex[2] += v : rows.push([s, c, v]);
+  }
+  rows.sort((a, b) => b[2] - a[2]);
+  $('campaigns').innerHTML = '<tr><th>Source</th><th>Campaign</th><th class="num">Installs</th></tr>' +
+    rows.map(([s, c, v]) => `<tr><td><span class="dot" style="background:${color(s)}"></span>${label(s)}</td><td>${c}</td><td class="num">${v}</td></tr>`).join('');
+  $('nocamp').hidden = rows.length > 0;
+  chart(data);
+}
+
+function chart(data) {
+  const svg = $('chart'); const W = svg.clientWidth || 900, H = 220, pad = 28;
+  const days = [];
+  const start = new Date(data.from + 'T00:00:00Z'), today = new Date(new Date().toISOString().slice(0, 10) + 'T00:00:00Z');
+  for (let t = start; t <= today; t = new Date(t.getTime() + 86400000)) days.push(t.toISOString().slice(0, 10));
+  const byDay = Object.fromEntries(data.days.map(d => [d.day, d.installs || {}]));
+  const max = Math.max(1, ...days.map(d => Object.values(byDay[d] || {}).reduce((a, b) => a + b, 0)));
+  const bw = (W - pad) / days.length;
+  let out = '';
+  for (let i = 0; i <= 4; i++) {
+    const y = H - pad - (H - pad - 8) * i / 4;
+    out += `<line x1="${pad}" x2="${W}" y1="${y}" y2="${y}" stroke="var(--rule)"/><text x="${pad - 6}" y="${y + 4}" font-size="11" text-anchor="end" fill="var(--muted)">${Math.round(max * i / 4)}</text>`;
+  }
+  days.forEach((d, i) => {
+    let y = H - pad; const inst = byDay[d] || {};
+    const tip = [d, ...SOURCES.filter(([s]) => inst[s]).map(([s, n]) => `${n}: ${inst[s]}`)].join('\n');
+    for (const [s] of SOURCES) {
+      const v = inst[s] || 0; if (!v) continue;
+      const h = (H - pad - 8) * v / max; y -= h;
+      out += `<rect x="${pad + i * bw + 1}" y="${y}" width="${Math.max(1, bw - 2)}" height="${h}" rx="2" fill="${color(s)}" data-tip="${tip}"/>`;
+    }
+    out += `<rect x="${pad + i * bw}" y="0" width="${bw}" height="${H - pad}" fill="transparent" data-tip="${tip}"/>`;
+    if (days.length <= 31 ? i % Math.ceil(days.length / 8) === 0 : i % Math.ceil(days.length / 6) === 0)
+      out += `<text x="${pad + i * bw + bw / 2}" y="${H - 8}" font-size="11" text-anchor="middle" fill="var(--muted)">${d.slice(5)}</text>`;
+  });
+  svg.setAttribute('viewBox', `0 0 ${W} ${H}`); svg.innerHTML = out;
+  $('legend').innerHTML = SOURCES.map(([s, n]) => `<span><span class="dot" style="background:${color(s)}"></span>${n}</span>`).join('');
+  svg.onmousemove = e => { const t = e.target.dataset?.tip; const tipEl = $('tip'); if (!t) { tipEl.hidden = true; return; }
+    tipEl.hidden = false; tipEl.innerText = t; tipEl.style.left = (e.clientX + 12) + 'px'; tipEl.style.top = (e.clientY + 12) + 'px'; };
+  svg.onmouseleave = () => $('tip').hidden = true;
+}
+
+$('keyform').onsubmit = e => { e.preventDefault(); store.set($('key').value.trim()); $('key').value = ''; load(); };
+$('refresh').onclick = load;
+$('range').onchange = load;
+$('lock').onclick = () => { store.set(''); showLogin(); };
+window.addEventListener('resize', () => { if (!$('dash').hidden) load(); });
+renderLinks();
+load();
+</script>
+</body>
+</html>
