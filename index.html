@@ -108,7 +108,7 @@
     <div id="links"></div>
   </section>
 
-  <p class="muted">Counts start with Hasta+ 1.0.17. Installs from before, and installs where Google Play passes no link details, show as "unknown". Google Ads app campaigns tag their installs by themselves.</p>
+  <p class="muted">Days run midnight to midnight, India time. Counts start with Hasta+ 1.0.17. Installs from before, and installs where Google Play passes no link details, show as "unknown". Google Ads app campaigns tag their installs by themselves.</p>
   </div>
 
 </main>
@@ -191,7 +191,9 @@ function render(data) {
 function chart(data) {
   const svg = $('chart'); const W = svg.clientWidth || 900, H = 220, pad = 28;
   const days = [];
-  const start = new Date(data.from + 'T00:00:00Z'), today = new Date(new Date().toISOString().slice(0, 10) + 'T00:00:00Z');
+  // Days are India dates (midnight to midnight IST), like the server's.
+  const istToday = new Date(Date.now() + 5.5 * 3600000).toISOString().slice(0, 10);
+  const start = new Date(data.from + 'T00:00:00Z'), today = new Date(istToday + 'T00:00:00Z');
   for (let t = start; t <= today; t = new Date(t.getTime() + 86400000)) days.push(t.toISOString().slice(0, 10));
   const byDay = Object.fromEntries(data.days.map(d => [d.day, d.installs || {}]));
   const max = Math.max(1, ...days.map(d => Object.values(byDay[d] || {}).reduce((a, b) => a + b, 0)));
