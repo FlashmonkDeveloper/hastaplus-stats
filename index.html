@@ -53,10 +53,10 @@
     </div>
     <div class="row" id="controls" hidden>
       <select id="range" aria-label="Date range">
-        <option value="1">Today</option>
-        <option value="2">Today and yesterday</option>
+        <option value="1" selected>Today</option>
+        <option value="yesterday">Yesterday</option>
         <option value="7">Last 7 days</option>
-        <option value="30" selected>Last 30 days</option>
+        <option value="30">Last 30 days</option>
         <option value="90">Last 90 days</option>
         <option value="365">Last year</option>
       </select>
@@ -91,8 +91,13 @@
       <h2>Friend invites</h2>
       <table>
         <tr><th>Friends who installed from an invite</th><td class="num" id="invJoined">0</td></tr>
-        <tr><th>Of them, qualified (3 days in their first week)</th><td class="num" id="invQual">0</td></tr>
-        <tr><th>Qualification rate</th><td class="num" id="invRate">–</td></tr>
+        <tr class="inv-days"><th>&nbsp;&nbsp;Haven't opened it yet</th><td class="num" id="invDay0">0</td></tr>
+        <tr class="inv-days"><th>&nbsp;&nbsp;On their 1st day</th><td class="num" id="invDay1">0</td></tr>
+        <tr class="inv-days"><th>&nbsp;&nbsp;On their 2nd day</th><td class="num" id="invDay2">0</td></tr>
+        <tr class="inv-days"><th>&nbsp;&nbsp;Reached their 3rd day (offer claimed)</th><td class="num" id="invQual">0</td></tr>
+        <tr class="inv-days"><th>&nbsp;&nbsp;Week ran out before day 3</th><td class="num" id="invExpired">0</td></tr>
+        <tr><th>Offer claim rate</th><td class="num" id="invRate">–</td></tr>
+        <tr class="inv-days"><th>Inviters who earned a free month</th><td class="num" id="invRewarded">0</td></tr>
       </table>
     </section>
 
@@ -150,14 +155,27 @@ async function load() {
   if (!key) return showLogin();
   $('refresh').disabled = true;
   try {
-    const r = await fetch(`${API}?days=${$('range').value}`, { headers: { 'X-Admin-Key': key }, cache: 'no-store' });
+    // Yesterday alone: fetch two days and keep only yesterday's.
+    const yesterday = $('range').value === 'yesterday';
+    const r = await fetch(`${API}?days=${yesterday ? 2 : $('range').value}`, { headers: { 'X-Admin-Key': key }, cache: 'no-store' });
     if (r.status === 401) { store.set(''); return showLogin('That key didn\'t work.'); }
     if (!r.ok) throw new Error('HTTP ' + r.status);
-    render(await r.json());
+    const data = await r.json();
+    render(yesterday ? onlyDay(data, data.from) : data);
     $('login').hidden = true; $('dash').hidden = false; $('controls').hidden = false; $('subtitle').hidden = false;
   } catch (e) {
     showLogin('Couldn\'t reach the server: ' + e.message);
   } finally { $('refresh').disabled = false; }
+}
+
+/** The data cut down to one day, with its totals worked out again. */
+function onlyDay(data, day) {
+  const days = data.days.filter(d => d.day === day);
+  const totals = { installs: {}, qualified: {} };
+  for (const d of days) for (const t of ['installs', 'qualified'])
+    for (const [k, v] of Object.entries(d[t] || {})) totals[t][k] = (totals[t][k] || 0) + v;
+  const invites = data.invites && data.invites.filter(f => f.day === day);
+  return { from: day, to: day, days, totals, invites };
 }
 
 function showLogin(msg) {
@@ -172,7 +190,17 @@ function render(data) {
     SOURCES.filter(([s]) => totals[s] || s !== 'website' && s !== 'other').map(([s, name]) =>
       `<div class="tile"><span class="muted"><span class="dot" style="background:${color(s)}"></span>${name}</span><b>${totals[s] || 0}</b></div>`).join('');
 
-  const joined = totals.invite || 0, qual = data.totals.qualified.invite || 0;
+  // Friend invites: where each invited friend is in their 3 days. Older servers send only the totals.
+  const inv = data.invites;
+  document.querySelectorAll('.inv-days').forEach(e => e.hidden = !inv);
+  const joined = inv ? inv.length : totals.invite || 0;
+  const qual = inv ? inv.filter(f => f.qualified).length : data.totals.qualified.invite || 0;
+  if (inv) {
+    const waiting = inv.filter(f => !f.qualified && !f.expired);
+    for (const n of [0, 1, 2]) $('invDay' + n).textContent = waiting.filter(f => Math.min(f.opened, 2) === n).length;
+    $('invExpired').textContent = inv.filter(f => f.expired).length;
+    $('invRewarded').textContent = new Set(inv.filter(f => f.qualified).map(f => f.by)).size;
+  }
   $('invJoined').textContent = joined; $('invQual').textContent = qual;
   $('invRate').textContent = joined ? Math.round(qual / joined * 100) + '%' : '–';
 
@@ -193,7 +221,7 @@ function chart(data) {
   const days = [];
   // Days are India dates (midnight to midnight IST), like the server's.
   const istToday = new Date(Date.now() + 5.5 * 3600000).toISOString().slice(0, 10);
-  const start = new Date(data.from + 'T00:00:00Z'), today = new Date(istToday + 'T00:00:00Z');
+  const start = new Date(data.from + 'T00:00:00Z'), today = new Date((data.to || istToday) + 'T00:00:00Z');
   for (let t = start; t <= today; t = new Date(t.getTime() + 86400000)) days.push(t.toISOString().slice(0, 10));
   const byDay = Object.fromEntries(data.days.map(d => [d.day, d.installs || {}]));
   const max = Math.max(1, ...days.map(d => Object.values(byDay[d] || {}).reduce((a, b) => a + b, 0)));
