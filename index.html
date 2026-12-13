@@ -41,6 +41,10 @@
   .link:first-of-type { border-top: 0; }
   .err { color: #c0392b; }
   [hidden] { display: none !important; }
+  .rank b { font-size: 18px; font-variant-numeric: tabular-nums; }
+  .rank small { color: var(--muted); margin-left: 4px; }
+  .up { color: #2e9e5b; font-weight: 600; } .down { color: #d0453a; font-weight: 600; }
+  .spark { width: 70px; height: 22px; vertical-align: middle; margin-left: 8px; }
   .tip { position: fixed; pointer-events: none; background: var(--card); border: 1px solid var(--rule); border-radius: 10px; padding: 6px 10px; font-size: 13px; box-shadow: 0 6px 20px rgba(0,0,0,.15); }
 </style>
 </head>
@@ -79,6 +83,12 @@
     <section class="card">
       <h2>Installs by source</h2>
       <div class="tiles" id="tiles"></div>
+    </section>
+
+    <section class="card" id="ranksCard">
+      <h2>Play Store keyword ranking</h2>
+      <p class="muted" id="ranksNote">Loading…</p>
+      <table id="ranks" hidden></table>
     </section>
 
     <section class="card">
@@ -121,6 +131,7 @@
 
 <script>
 const API = 'https://asia-south1-hasta-plus.cloudfunctions.net/installStats';
+const RANKS_API = 'https://asia-south1-hasta-plus.cloudfunctions.net/keywordRanks';
 const PLAY = 'https://play.google.com/store/apps/details?id=com.flashmonk.hastaplus';
 const SOURCES = [
   ['invite', 'Friend invites'], ['youtube', 'YouTube'], ['google_ads', 'Google Ads'], ['play_store', 'Play Store search'],
@@ -162,6 +173,7 @@ async function load() {
     if (!r.ok) throw new Error('HTTP ' + r.status);
     const data = await r.json();
     render(yesterday ? onlyDay(data, data.from) : data);
+    loadRanks(key);
     $('login').hidden = true; $('dash').hidden = false; $('controls').hidden = false; $('subtitle').hidden = false;
   } catch (e) {
     showLogin('Couldn\'t reach the server: ' + e.message);
@@ -214,6 +226,57 @@ function render(data) {
     rows.map(([s, c, v]) => `<tr><td><span class="dot" style="background:${color(s)}"></span>${label(s)}</td><td>${c}</td><td class="num">${v}</td></tr>`).join('');
   $('nocamp').hidden = rows.length > 0;
   chart(data);
+}
+
+/** Where Hasta+ shows in Play search; the server checks every 12 hours. */
+async function loadRanks(key) {
+  try {
+    const r = await fetch(RANKS_API, { headers: { 'X-Admin-Key': key }, cache: 'no-store' });
+    if (!r.ok) throw new Error('HTTP ' + r.status);
+    renderRanks((await r.json()).checks || []);
+  } catch (e) {
+    $('ranks').hidden = true;
+    $('ranksNote').textContent = 'Couldn\'t load the rankings: ' + e.message;
+  }
+}
+
+function renderRanks(checks) {
+  if (!checks.length) { $('ranks').hidden = true; $('ranksNote').textContent = 'No checks yet.'; return; }
+  const [now, prev] = checks;
+  const find = (c, k, g) => c && c.ranks.find(x => x.keyword === k && x.country === g);
+  const ago = ms => { const m = Math.round((Date.now() - ms) / 60000);
+    return m < 1 ? 'just now' : m < 60 ? m + ' min ago' : m < 1440 ? Math.round(m / 60) + ' h ago' : Math.round(m / 1440) + ' days ago'; };
+  const when = new Date(now.atMs).toLocaleString('en-IN', { timeZone: 'Asia/Kolkata', dateStyle: 'medium', timeStyle: 'short' });
+  $('ranksNote').textContent = `Hasta+'s place in Google Play search results (first page, in English). Checked ${when} IST (${ago(now.atMs)}); refreshes by itself every 12 hours. Arrows compare with the check before.`;
+  const cell = (k, g) => {
+    const x = find(now, k, g);
+    if (!x) return '<td>–</td>';
+    if (x.error) return `<td class="muted" title="${x.error}">Couldn't check</td>`;
+    let move = '';
+    const p = find(prev, k, g);
+    if (p && !p.error) {
+      if (p.rank && x.rank && p.rank !== x.rank) move = p.rank > x.rank ? ` <span class="up">▲${p.rank - x.rank}</span>` : ` <span class="down">▼${x.rank - p.rank}</span>`;
+      else if (!p.rank && x.rank) move = ' <span class="up">new</span>';
+      else if (p.rank && !x.rank) move = ' <span class="down">dropped out</span>';
+    }
+    const main = x.rank ? `<b>#${x.rank}</b><small>of ${x.of}</small>` : `<span class="muted">Not in top ${x.of}</span>`;
+    return `<td class="rank">${main}${move}${spark(checks, k, g)}</td>`;
+  };
+  const keywords = [...new Set(now.ranks.map(x => x.keyword))];
+  $('ranks').innerHTML = '<tr><th>Keyword</th><th>India</th><th>USA</th></tr>' +
+    keywords.map(k => `<tr><td>${k}</td>${cell(k, 'in')}${cell(k, 'us')}</tr>`).join('');
+  $('ranks').hidden = false;
+}
+
+/** A small line of the rank over the recent checks, oldest on the left; higher is better. */
+function spark(checks, k, g) {
+  let pts = checks.slice().reverse().map(c => c.ranks.find(x => x.keyword === k && x.country === g))
+    .filter(x => x && !x.error);
+  if (pts.length < 2 || !pts.some(x => x.rank)) return '';
+  pts = pts.map(x => x.rank || x.of + 1);
+  const W = 70, H = 22, worst = Math.max(...pts), best = Math.min(...pts), span = Math.max(1, worst - best);
+  const xy = pts.map((v, i) => `${(i * (W - 4) / (pts.length - 1) + 2).toFixed(1)},${(2 + (v - best) * (H - 4) / span).toFixed(1)}`);
+  return `<svg class="spark" viewBox="0 0 ${W} ${H}" aria-hidden="true"><polyline points="${xy.join(' ')}" fill="none" stroke="var(--accent)" stroke-width="1.6" stroke-linejoin="round"/></svg>`;
 }
 
 function chart(data) {
