@@ -101,12 +101,10 @@
       <h2>Friend invites</h2>
       <table>
         <tr><th>Friends who installed from an invite</th><td class="num" id="invJoined">0</td></tr>
-        <tr class="inv-days"><th>&nbsp;&nbsp;Haven't opened it yet</th><td class="num" id="invDay0">0</td></tr>
-        <tr class="inv-days"><th>&nbsp;&nbsp;On their 1st day</th><td class="num" id="invDay1">0</td></tr>
-        <tr class="inv-days"><th>&nbsp;&nbsp;On their 2nd day</th><td class="num" id="invDay2">0</td></tr>
-        <tr class="inv-days"><th>&nbsp;&nbsp;Reached their 3rd day (offer claimed)</th><td class="num" id="invQual">0</td></tr>
-        <tr class="inv-days"><th>&nbsp;&nbsp;Week ran out before day 3</th><td class="num" id="invExpired">0</td></tr>
-        <tr><th>Offer claim rate</th><td class="num" id="invRate">–</td></tr>
+        <tr class="inv-days"><th>&nbsp;&nbsp;Haven't finished setup yet</th><td class="num" id="invWaiting">0</td></tr>
+        <tr class="inv-days"><th>&nbsp;&nbsp;Finished setup (both got a month of Premium)</th><td class="num" id="invQual">0</td></tr>
+        <tr class="inv-days"><th>&nbsp;&nbsp;Week ran out before setup</th><td class="num" id="invExpired">0</td></tr>
+        <tr><th>Finished setup</th><td class="num" id="invRate">–</td></tr>
         <tr class="inv-days"><th>Inviters who earned a free month</th><td class="num" id="invRewarded">0</td></tr>
       </table>
     </section>
@@ -202,14 +200,15 @@ function render(data) {
     SOURCES.filter(([s]) => totals[s] || s !== 'website' && s !== 'other').map(([s, name]) =>
       `<div class="tile"><span class="muted"><span class="dot" style="background:${color(s)}"></span>${name}</span><b>${totals[s] || 0}</b></div>`).join('');
 
-  // Friend invites: where each invited friend is in their 3 days. Older servers send only the totals.
+  // Friend invites: whether each invited friend has finished setup, which gives both of them a month of Premium
+  // (since 18 Dec 2026; before, it took 2 days of use). Older servers send only the totals.
   const inv = data.invites;
   document.querySelectorAll('.inv-days').forEach(e => e.hidden = !inv);
   const joined = inv ? inv.length : totals.invite || 0;
   const qual = inv ? inv.filter(f => f.qualified).length : data.totals.qualified.invite || 0;
   if (inv) {
     const waiting = inv.filter(f => !f.qualified && !f.expired);
-    for (const n of [0, 1, 2]) $('invDay' + n).textContent = waiting.filter(f => Math.min(f.opened, 2) === n).length;
+    $('invWaiting').textContent = waiting.length;
     $('invExpired').textContent = inv.filter(f => f.expired).length;
     $('invRewarded').textContent = new Set(inv.filter(f => f.qualified).map(f => f.by)).size;
   }
